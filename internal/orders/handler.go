@@ -62,6 +62,7 @@ func (handler *Handler) Detail(responseWriter http.ResponseWriter, request *http
 	if !ok {
 		return
 	}
+
 	orderID, valid := httpx.ParseSafeInteger(request.PathValue("id"))
 	if !valid {
 		handler.orderNotFound(responseWriter)
@@ -86,6 +87,10 @@ func (handler *Handler) Detail(responseWriter http.ResponseWriter, request *http
 		DisplayName: current.User.DisplayName,
 		Order:       order,
 		Items:       orderItems,
+	}
+	if order.UserID != current.User.ID {
+		handler.orderNotFound(responseWriter)
+		return
 	}
 	if err := handler.renderer.Render(responseWriter, http.StatusOK, "order", view); err != nil {
 		handler.internalError(responseWriter, request, err)
