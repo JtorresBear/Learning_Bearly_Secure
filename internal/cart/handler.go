@@ -1,9 +1,9 @@
 package cart
 
 import (
-	"math"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/bootdotdev/learn-web-security/internal/accounts"
 	"github.com/bootdotdev/learn-web-security/internal/auth/sessions"
@@ -187,10 +187,25 @@ func makeItemViews(items []Item) []itemView {
 }
 
 func parseQuantity(value string, minimum int64) (int64, bool) {
-	parsed, err := strconv.ParseFloat(value, 64)
-	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed != math.Trunc(parsed) {
+	if value == "" {
 		return 0, false
 	}
-	quantity := int64(parsed)
-	return quantity, quantity >= minimum && quantity <= MaximumQuantity
+	if len(value) > 2 {
+		return 0, false
+	}
+	if len(value) == 2 {
+		if strings.HasPrefix(value, "0") {
+			return 0, false
+		}
+	}
+	for _, letter := range value {
+		if letter < '0' || letter > '9' {
+			return 0, false
+		}
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, parsed >= minimum && parsed <= MaximumQuantity
 }
