@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,7 +72,37 @@ func cspNonce(next http.Handler) http.Handler {
 func sameOriginOnly(trustedOrigin string, renderer *templates.Renderer) middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
-
+			if request.Method == http.MethodPost {
+				if request.Header.Get("Origin") != "" {
+					if request.Header.Get("Origin") != trustedOrigin {
+						if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "untrusted origin", "Untrusted origin"); err != nil {
+							http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+						}
+						return
+					}
+				} else if request.Header.Get("Referer") != "" {
+					parsedReferer, err := url.Parse(request.Header.Get("Referer"))
+					if err != nil {
+						if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "untrusted origin", "Untrusted origin"); err != nil {
+							http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+						}
+						return
+					}
+					builtReferer := parsedReferer.Scheme + "://" + parsedReferer.Host
+					if parsedReferer.Scheme == "" || parsedReferer.Host == "" || builtReferer != trustedOrigin {
+						if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "untrusted origin", "Untrusted origin"); err != nil {
+							http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+						}
+						return
+					}
+				} else {
+					if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "untrusted origin", "Untrusted origin"); err != nil {
+						http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+					}
+					return
+				}
+			}
+			next.ServeHTTP(responseWriter, request)
 		})
 	}
 }
