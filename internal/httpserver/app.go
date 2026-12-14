@@ -141,6 +141,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 		return nil, err
 	}
 	dynamicMux := http.NewServeMux()
+	dynamicMux.HandleFunc("OPTIONS /api/products", apiHandler.OptionProducts)
 	dynamicMux.HandleFunc("GET /{$}", storefrontHandler.Storefront)
 	dynamicMux.HandleFunc("GET /search", storefrontHandler.Search)
 	dynamicMux.HandleFunc("GET /products/{id}", storefrontHandler.Product)
@@ -215,7 +216,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 		}
 	})
 
-	dynamicHandler := sameOriginOnly(options.AppOrigin, renderer)(permissiveCORS(dynamicMux))
+	dynamicHandler := sameOriginOnly(options.AppOrigin, renderer)(dynamicMux)
 
 	mainMux := http.NewServeMux()
 	mainMux.HandleFunc("GET /health", func(responseWriter http.ResponseWriter, _ *http.Request) {
@@ -236,9 +237,8 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	handler := applyMiddleware(
 		mainMux,
 		cspNonce,
-		applyContentSecurityPolicy,
+		securityHeaders,
 		recoverPanics(logger, renderer),
-		applyNoStiff,
 	)
 	return &Application{Handler: handler, publicRoot: publicRoot}, nil
 }
@@ -255,6 +255,9 @@ func newStaticHandler(publicRoot *os.Root) http.Handler {
 		if err != nil || fileInfo.IsDir() {
 			http.NotFound(responseWriter, request)
 			return
+		}
+		if filepath.Base(relativePath) == "shipping-widget.css" || filepath.Base(relativePath) == "shipping-widget.js" {
+			responseWriter.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 		}
 		fileServer.ServeHTTP(responseWriter, request)
 	})
