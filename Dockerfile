@@ -1,8 +1,6 @@
-FROM golang:1.27.0-alpine
-
+FROM golang:1.27.0-alpine as build
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-EXPOSE 3030 4040
-CMD ["go", "run", "./cmd/server"]
+RUN CGO_ENABLED=0 go build -o /out/bearly-secure ./cmd/server && CGO_ENABLED=0 go build -o /out/bearly-attacker-lab ./cmd/attackerlab
