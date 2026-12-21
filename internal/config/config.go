@@ -39,6 +39,7 @@ type Config struct {
 	ActiveEncryptionKeyVersion string
 	EncryptionKeys             map[string][32]byte
 	DownloadSigningKey         [32]byte
+	TrustedProxyHops           int
 }
 
 type AttackerLabConfig struct {
@@ -70,6 +71,10 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 	}
 	var key [32]byte
 	if _, err := hex.Decode(key[:], []byte(signingKeyStr)); err != nil {
+		return Config{}, err
+	}
+	trustedProxy, err := parseNonNegativeInteger(valueOrDefault(environment, "TRUST_PROXY_HOPS", strconv.Itoa(0)), "TRUST_PROXY_HOPS")
+	if err != nil {
 		return Config{}, err
 	}
 	pawpalkey, err := requireKeyCheck(environment, "PAWPAL_API_KEY")
@@ -116,6 +121,7 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 		ActiveEncryptionKeyVersion: activeEncryptionKeyVersion,
 		EncryptionKeys:             encryptionKeys,
 		DownloadSigningKey:         key,
+		TrustedProxyHops:           trustedProxy,
 	}, nil
 }
 
