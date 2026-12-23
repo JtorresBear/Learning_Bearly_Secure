@@ -62,6 +62,10 @@ func (keyring *Keyring) ActiveVersion() string {
 }
 
 func (keyring *Keyring) Encrypt(plaintext []byte) (string, error) {
+	_, err := requireKeyring(keyring)
+	if err != nil {
+		return "", err
+	}
 	return string(plaintext), nil
 }
 
