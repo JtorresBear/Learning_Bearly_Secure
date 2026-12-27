@@ -225,10 +225,23 @@ func (handler *authHandler) RecoverMFA(responseWriter http.ResponseWriter, reque
 		}
 		return
 	}
+
 	consumed, err := handler.mfa.ConsumeBackupCode(request.Context(), user.ID, backupCode)
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
+	}
+	if passwords.NeedsRehash(user.PasswordHash) {
+		newHash, err := passwords.Hash(password)
+		if err != nil {
+			handler.internalError(responseWriter, request, err)
+			return
+		}
+		err = handler.accounts.UpdatePasswordHash(request.Context(), user.ID, newHash)
+		if err != nil {
+			handler.internalError(responseWriter, request, err)
+			return
+		}
 	}
 	if !consumed {
 		if err := handler.mfa.RecordRecoveryAttempt(request.Context(), email, &user.ID, false); err != nil {
