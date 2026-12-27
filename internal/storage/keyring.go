@@ -106,6 +106,10 @@ func (keyring *Keyring) Decrypt(serialized string) ([]byte, error) {
 		AuthTag:    VEncryptedPayload.AuthTag,
 	}, key)
 
+	if err != nil {
+		return nil, err
+	}
+
 	return plainText, nil
 }
 
