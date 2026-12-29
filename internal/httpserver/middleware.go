@@ -247,9 +247,18 @@ func (limiter *fixedWindowLimiter) reject(responseWriter http.ResponseWriter, re
 }
 
 func fixedWindowRateLimiter(options rateLimitOptions) middleware {
-	validateRateLimitOptions(options)
+	windowLimiter := newFixedWindowLimiter(options)
+
 	return func(next http.Handler) http.Handler {
-		return next
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			limitState, rateLimited := windowLimiter.consume(r)
+			if rateLimited {
+				windowLimiter.reject(w, r, limitState)
+				return
+			}
+			setRateLimitHeaders(w, limitState)
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 
