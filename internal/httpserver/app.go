@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bootdotdev/learn-web-security/internal/account"
@@ -138,27 +139,68 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	if err != nil {
 		return nil, err
 	}
+	respondWithRateLimitJson := func(w http.ResponseWriter, r *http.Request, state rateLimitState) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		httpx.RespondWithJSON(w, 429, map[string]string{"error": "too many requests"})
+	}
+	respondWithEorrorPageForLimiter := func(w http.ResponseWriter, r *http.Request, state rateLimitState) {
+		err := httpx.RespondWithErrorPage(w, renderer, http.StatusTooManyRequests, "too many requests", "Too many requests")
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+	}
+	strictRateLimiter := fixedWindowRateLimiter(rateLimitOptions{
+		window:  time.Minute,
+		maximum: 30,
+		key:     clientIPKeyWithTrustedProxies(options.TrustedProxyHops),
+		onLimit: respondWithRateLimitJson,
+	})
+	loginAndTotpLimiter := fixedWindowRateLimiter(rateLimitOptions{
+		window:  time.Minute * 15,
+		maximum: 20,
+		key:     clientIPKeyWithTrustedProxies(options.TrustedProxyHops),
+		onLimit: respondWithEorrorPageForLimiter,
+	})
+	passwordResetLimiterIp := fixedWindowRateLimiter(rateLimitOptions{
+		window:  time.Hour,
+		maximum: 10,
+		key:     clientIPKeyWithTrustedProxies(options.TrustedProxyHops),
+		onLimit: respondWithEorrorPageForLimiter,
+	})
+	loginLimiterEmail := fixedWindowRateLimiter(rateLimitOptions{
+		window:  time.Minute * 15,
+		maximum: 5,
+		key:     useEmailAsKey,
+		onLimit: respondWithEorrorPageForLimiter,
+	})
+	passwordResetLimiterEmail := fixedWindowRateLimiter(rateLimitOptions{
+		window:  time.Hour,
+		maximum: 3,
+		key:     useEmailAsKey,
+		onLimit: respondWithEorrorPageForLimiter,
+	})
+
 	dynamicMux := http.NewServeMux()
 	dynamicMux.HandleFunc("OPTIONS /api/products", apiHandler.OptionProducts)
 	dynamicMux.HandleFunc("GET /{$}", storefrontHandler.Storefront)
-	dynamicMux.HandleFunc("GET /search", storefrontHandler.Search)
+	dynamicMux.Handle("GET /search", SearchThrottle(renderer)(http.HandlerFunc(storefrontHandler.Search)))
 	dynamicMux.HandleFunc("GET /products/{id}", storefrontHandler.Product)
 	dynamicMux.HandleFunc("GET /api/account/orders", apiHandler.AccountOrders)
 	dynamicMux.HandleFunc("GET /api/orders/{id}", apiHandler.Order)
-	dynamicMux.HandleFunc("GET /api/products", apiHandler.Products)
+	dynamicMux.Handle("GET /api/products", strictRateLimiter(http.HandlerFunc(apiHandler.Products)))
 	dynamicMux.HandleFunc("GET /api/integrations/warehouse/orders", apiHandler.WarehouseOrders)
 	dynamicMux.Handle("POST /products/{id}/reviews", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(reviewHandler.Create)))
 	dynamicMux.HandleFunc("GET /login", authenticationHandler.LoginPage)
-	dynamicMux.Handle("POST /login", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.Login)))
+	dynamicMux.Handle("POST /login", applyMiddleware(http.HandlerFunc(authenticationHandler.Login), loginAndTotpLimiter, parseForm(options.MaxRequestBodyBytes, renderer), loginLimiterEmail))
 	dynamicMux.HandleFunc("GET /login/totp", authenticationHandler.TOTPLoginPage)
-	dynamicMux.Handle("POST /login/totp", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.TOTPLogin)))
+	dynamicMux.Handle("POST /login/totp", applyMiddleware(http.HandlerFunc(authenticationHandler.TOTPLogin), loginAndTotpLimiter, parseForm(options.MaxRequestBodyBytes, renderer)))
 	dynamicMux.HandleFunc("POST /login/totp/cancel", authenticationHandler.CancelTOTPLogin)
 	dynamicMux.HandleFunc("GET /signup", authenticationHandler.SignupPage)
 	dynamicMux.Handle("POST /signup", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.Signup)))
 	dynamicMux.HandleFunc("GET /recover-mfa", authenticationHandler.MFARecoveryPage)
 	dynamicMux.Handle("POST /recover-mfa", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.RecoverMFA)))
 	dynamicMux.HandleFunc("GET /password-reset", authenticationHandler.PasswordResetRequestPage)
-	dynamicMux.Handle("POST /password-reset", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.RequestPasswordReset)))
+	dynamicMux.Handle("POST /password-reset", applyMiddleware(http.HandlerFunc(authenticationHandler.RequestPasswordReset), passwordResetLimiterIp, parseForm(options.MaxRequestBodyBytes, renderer), passwordResetLimiterEmail))
 	dynamicMux.HandleFunc("GET /password-reset/{token}", authenticationHandler.PasswordResetPage)
 	dynamicMux.Handle("POST /password-reset/{token}", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.ResetPassword)))
 	dynamicMux.HandleFunc("POST /logout", authenticationHandler.Logout)
@@ -253,6 +295,12 @@ func (application *Application) Close() error {
 	return application.publicRoot.Close()
 }
 
+func useEmailAsKey(request *http.Request) string {
+	email := request.PostForm.Get("email")
+	email = strings.ToLower(email)
+	email = strings.TrimSpace(email)
+	return email
+}
 func newStaticHandler(publicRoot *os.Root) http.Handler {
 	fileServer := http.FileServerFS(publicRoot.FS())
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
