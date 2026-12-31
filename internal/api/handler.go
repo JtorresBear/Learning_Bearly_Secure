@@ -121,7 +121,7 @@ func (handler *Handler) OptionProducts(responseWriter http.ResponseWriter, _ *ht
 }
 
 func (handler *Handler) Products(responseWriter http.ResponseWriter, request *http.Request) {
-	products, err := handler.productStore.ListProducts(request.Context(), 99)
+	products, err := handler.productStore.ListProducts(request.Context(), handler.maxProductResults)
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
@@ -136,6 +136,7 @@ func (handler *Handler) Products(responseWriter http.ResponseWriter, request *ht
 		newProduct.ImagePath = product.ImagePath
 		newProduct.Price = product.CostCents
 		responseProduct = append(responseProduct, newProduct)
+
 	}
 	httpx.RespondWithJSON(responseWriter, http.StatusOK, map[string]any{"products": responseProduct})
 }
