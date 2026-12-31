@@ -129,9 +129,32 @@ func recoverPanics(logger *logging.Logger, renderer *templates.Renderer) middlew
 	}
 }
 
-func LoadShedder(_ int, _ int) func(http.Handler) http.Handler {
+func LoadShedder(maxConcurrent int, retryAfterSeconds int) func(http.Handler) http.Handler {
+	if maxConcurrent <= 0 {
+		panic("Max-Concurrent must be greater than 0")
+	}
+	if retryAfterSeconds <= 0 {
+		panic("Max-Concurrent must be greater than 0")
+	}
+	sharedChan := make(chan struct{}, maxConcurrent)
+
 	return func(next http.Handler) http.Handler {
-		return next
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-In-Flight-Limit", fmt.Sprintf("%v", maxConcurrent))
+			select {
+			case sharedChan <- struct{}{}:
+				defer func() {
+					<-sharedChan
+				}()
+			default:
+				w.Header().Set("Retry-After", fmt.Sprintf("%v", retryAfterSeconds))
+				httpx.RespondWithJSON(w, 503, map[string]any{"error": "Service is at capacity"})
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 
