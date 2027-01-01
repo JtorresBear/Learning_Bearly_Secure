@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -29,22 +30,24 @@ type authPage struct {
 }
 
 type authHandler struct {
-	accounts       *accounts.Store
-	renderer       *templates.Renderer
-	logger         *logging.Logger
-	mfa            *mfa.Store
-	passwordResets *passwordreset.Store
-	appOrigin      string
+	accounts         *accounts.Store
+	renderer         *templates.Renderer
+	logger           *logging.Logger
+	mfa              *mfa.Store
+	passwordResets   *passwordreset.Store
+	appOrigin        string
+	trustedProxyHops int
 }
 
-func newAuthHandler(accountStore *accounts.Store, mfaStore *mfa.Store, passwordResetStore *passwordreset.Store, renderer *templates.Renderer, logger *logging.Logger, appOrigin string) *authHandler {
+func newAuthHandler(accountStore *accounts.Store, mfaStore *mfa.Store, passwordResetStore *passwordreset.Store, renderer *templates.Renderer, logger *logging.Logger, appOrigin string, trustedProxyHops int) *authHandler {
 	return &authHandler{
-		accounts:       accountStore,
-		renderer:       renderer,
-		logger:         logger,
-		mfa:            mfaStore,
-		passwordResets: passwordResetStore,
-		appOrigin:      appOrigin,
+		accounts:         accountStore,
+		renderer:         renderer,
+		logger:           logger,
+		mfa:              mfaStore,
+		passwordResets:   passwordResetStore,
+		appOrigin:        appOrigin,
+		trustedProxyHops: trustedProxyHops,
 	}
 }
 
@@ -307,8 +310,31 @@ func (handler *authHandler) internalError(responseWriter http.ResponseWriter, re
 	}
 }
 
-func (handler *authHandler) logAuthenticationEvent(_ *http.Request, eventName string, fields map[string]any) {
-	_ = handler.logger.Event(eventName, fields)
+func (handler *authHandler) logAuthenticationEvent(request *http.Request, eventName string, fields map[string]any) {
+	reqID := request.Context().Value("requestID")
+	if reqID == nil {
+		log.Printf("Failed to get requestID")
+	}
+	userID := fields["userId"]
+	success := fields["success"]
+	outcome := ""
+	if success == true {
+		outcome = "success"
+	}
+	if success == false {
+		outcome = "failure"
+	}
+	getClientIP := clientIPKeyWithTrustedProxies(handler.trustedProxyHops)
+	sourceIP := getClientIP(request)
+	fields["requestId"] = reqID
+	fields["sourceIp"] = sourceIP
+	fields["userId"] = userID
+	fields["outcome"] = outcome
+
+	err := handler.logger.Event(eventName, fields)
+	if err != nil {
+		log.Printf("There was an error handling the event. err: %v", err)
+	}
 }
 
 func safeReturnTo(value string) string {
