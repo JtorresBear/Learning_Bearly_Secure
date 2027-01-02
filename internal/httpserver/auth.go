@@ -16,6 +16,7 @@ import (
 	"github.com/bootdotdev/learn-web-security/internal/botdetection"
 	"github.com/bootdotdev/learn-web-security/internal/httpx"
 	"github.com/bootdotdev/learn-web-security/internal/logging"
+	"github.com/bootdotdev/learn-web-security/internal/observability"
 	"github.com/bootdotdev/learn-web-security/internal/templates"
 )
 
@@ -30,24 +31,28 @@ type authPage struct {
 }
 
 type authHandler struct {
-	accounts         *accounts.Store
-	renderer         *templates.Renderer
-	logger           *logging.Logger
-	mfa              *mfa.Store
-	passwordResets   *passwordreset.Store
-	appOrigin        string
-	trustedProxyHops int
+	accounts           *accounts.Store
+	renderer           *templates.Renderer
+	logger             *logging.Logger
+	mfa                *mfa.Store
+	passwordResets     *passwordreset.Store
+	appOrigin          string
+	trustedProxyHops   int
+	failedLoginAlert   *observability.AuthAlertThreshold
+	passwordResetAlert *observability.AuthAlertThreshold
 }
 
-func newAuthHandler(accountStore *accounts.Store, mfaStore *mfa.Store, passwordResetStore *passwordreset.Store, renderer *templates.Renderer, logger *logging.Logger, appOrigin string, trustedProxyHops int) *authHandler {
+func newAuthHandler(accountStore *accounts.Store, mfaStore *mfa.Store, passwordResetStore *passwordreset.Store, renderer *templates.Renderer, logger *logging.Logger, appOrigin string, trustedProxyHops int, failedLoginAlert *observability.AuthAlertThreshold, passwordResetAlert *observability.AuthAlertThreshold) *authHandler {
 	return &authHandler{
-		accounts:         accountStore,
-		renderer:         renderer,
-		logger:           logger,
-		mfa:              mfaStore,
-		passwordResets:   passwordResetStore,
-		appOrigin:        appOrigin,
-		trustedProxyHops: trustedProxyHops,
+		accounts:           accountStore,
+		renderer:           renderer,
+		logger:             logger,
+		mfa:                mfaStore,
+		passwordResets:     passwordResetStore,
+		appOrigin:          appOrigin,
+		trustedProxyHops:   trustedProxyHops,
+		failedLoginAlert:   failedLoginAlert,
+		passwordResetAlert: passwordResetAlert,
 	}
 }
 
