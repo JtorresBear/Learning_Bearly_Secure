@@ -311,7 +311,8 @@ func (handler *authHandler) RequestPasswordReset(responseWriter http.ResponseWri
 			"success":       false,
 			"failureReason": "email not found",
 		})
-		handler.failedLoginAlert.Record(requestID(request.Context()), clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request), user.ID)
+		nullableUserID(user)
+		handler.passwordResetAlert.Record(requestID(request.Context()), clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request), nil)
 		if err := handler.renderPasswordResetRequest(responseWriter, http.StatusOK, true, "", ""); err != nil {
 			handler.internalError(responseWriter, request, err)
 		}
@@ -334,7 +335,7 @@ func (handler *authHandler) RequestPasswordReset(responseWriter http.ResponseWri
 		"resetToken": resetToken.Value,
 		"resetLink":  resetLink,
 	})
-	handler.failedLoginAlert.Record(requestID(request.Context()), clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request), user.ID)
+	handler.passwordResetAlert.Record(requestID(request.Context()), clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request), user.ID)
 	if err := handler.renderPasswordResetRequest(responseWriter, http.StatusOK, true, "", ""); err != nil {
 		handler.internalError(responseWriter, request, err)
 	}
